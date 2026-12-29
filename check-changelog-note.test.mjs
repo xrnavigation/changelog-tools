@@ -178,3 +178,56 @@ test('routine base-branch replay does not turn a documentation-only PR into an u
 	f.git('merge', '--no-ff', 'master', '-m', 'Bring in current base');
 	assert.deepEqual(f.range(base), { required: false, notes: 0 });
 });
+
+test('a stacked branch may merge edits its parent branch made before the note was published', () => {
+	const f = fixture();
+	f.git('checkout', '-b', 'parent');
+	f.write('.changelog/controls.json', note());
+	f.commit();
+	f.git('checkout', '-b', 'stacked');
+	f.write('app.js', 'export const stacked=true;');
+	f.write(
+		'.changelog/stacked.json',
+		JSON.stringify({
+			id: 'stacked',
+			category: 'Added',
+			summary: 'A change built on top of the parent branch.',
+		}),
+	);
+	f.commit();
+	f.git('checkout', 'parent');
+	f.write(
+		'.changelog/controls.json',
+		note('Describe the controls more exactly.'),
+	);
+	f.commit();
+	f.git('checkout', 'stacked');
+	f.git('merge', '--no-ff', 'parent', '-m', 'Bring in the parent branch');
+	f.git('checkout', 'master');
+	f.git('merge', '--no-ff', 'parent', '-m', 'Publish the parent branch');
+	const base = f.git('rev-parse', 'HEAD');
+	f.git('checkout', 'stacked');
+	f.git('merge', '--no-ff', 'master', '-m', 'Bring in current base');
+	assert.equal(f.range(base).notes, 1);
+});
+
+test('a merge that itself rewrites a published note is rejected even when restored', () => {
+	const f = fixture();
+	f.write('.changelog/controls.json', note());
+	const base = f.commit();
+	f.git('checkout', '-b', 'side');
+	f.write('side.js', 'export const side=true;');
+	f.commit();
+	f.git('checkout', '-b', 'feature', base);
+	f.write('app.js', 'export const feature=true;');
+	f.commit();
+	f.git('merge', '--no-ff', '--no-commit', 'side');
+	f.write(
+		'.changelog/controls.json',
+		note('Describe a different behavior in the merge.'),
+	);
+	f.commit();
+	f.write('.changelog/controls.json', note());
+	f.commit();
+	assert.throws(() => f.range(base), /immutable/i);
+});
