@@ -70,13 +70,15 @@ export function checkRange(baseRef, head = 'HEAD') {
 		.split('\n')
 		.filter((file) => file.endsWith('.json'));
 	const immutable = new Set(previous);
+	// A merge counts only when its own result differs from every parent. Edits a
+	// parent branch made before its note was published are not this branch's.
 	const historicalChanges = git([
 		'log',
 		'--format=',
 		'--name-only',
 		'--no-renames',
 		'--diff-filter=MDT',
-		'--diff-merges=first-parent',
+		'--diff-merges=dense-combined',
 		`${base}..${historyHead}`,
 		'--',
 		'.changelog',
